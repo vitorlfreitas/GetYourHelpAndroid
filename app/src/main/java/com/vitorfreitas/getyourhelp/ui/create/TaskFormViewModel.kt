@@ -77,7 +77,7 @@ class TaskFormViewModel(
         }
     }
 
-    /** Fills the location field with the area's name ("Ranelagh, Dublin"). Only an approximate position is kept. */
+    /** Fills the location field with the area's name ("Montenotte, Cork"). Only an approximate position is kept. */
     fun useCurrentLocation() {
         if (state.value.locating) return
         viewModelScope.launch {
@@ -86,7 +86,7 @@ class TaskFormViewModel(
             val area = here?.let { location.areaName(it) }
             when {
                 here == null -> messenger.showError("Couldn't find your location. Check that location is turned on, then try again.")
-                area == null -> messenger.showError("Found your location, but not the name of the area. Please type it in.")
+                area == null -> messenger.showError("Found your location, but not the name of the area. Check your internet connection, or type it in.")
                 else -> {
                     knownPlace = Place(area, here.approximate())
                     _state.update { it.copy(locationFill = LocationFill(++fillCount, area)) }

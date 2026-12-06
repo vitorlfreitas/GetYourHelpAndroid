@@ -52,7 +52,7 @@ fun Coordinates.approximate(): Coordinates = Coordinates(roundTo3Decimals(latitu
 private fun roundTo3Decimals(value: Double): Double = Math.round(value * 1000.0) / 1000.0
 
 /**
- * A short area name built from the parts of a geocoder address, e.g. "Ranelagh, Dublin" or
+ * A short area name built from the parts of a geocoder address, e.g. "Montenotte, Cork" or
  * "Mountain View, California". Street names and house numbers are never used. Null if nothing is known.
  */
 fun areaLabel(subLocality: String?, locality: String?, subAdminArea: String?, adminArea: String?): String? =

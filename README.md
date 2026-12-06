@@ -17,7 +17,7 @@ The app does not process money. Payments are agreed between the two people (cash
 
 - Account registration and sign-in with email and password, or with **Continue with Google**. Clear error messages, a confirm-password field and a "Forgot password?" email link
 - Publish a task as **paid** (with an amount and accepted payment methods) or as **volunteering**, with an optional date and time. The form checks every field and explains what is wrong under it
-- **Use my current location** (GPS) fills in the task's area, e.g. "Ranelagh, Dublin". Only an approximate position (about 100 m) is saved, never an exact address
+- **Use my current location** (GPS) fills in the task's area, e.g. "Montenotte, Cork". Only an approximate position (about 100 m) is saved, never an exact address
 - Browse open tasks from other users with live updates, filtered by category and **distance** (within 1 to 50 km) and sorted by **newest** or **nearest**. Each card shows how far away the task is ("1.2 km away")
 - **Open in Maps** shows a task's area in Google Maps
 - Apply for a task with a preferred payment method and an optional message to the requester; withdraw the application while it is pending, and apply again later
