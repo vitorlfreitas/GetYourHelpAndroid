@@ -63,7 +63,7 @@ class AppViewModel(
     val state = _state.asStateFlow()
     val messages: StateFlow<List<UserMessage>> = messenger.messages
     val myLocation: StateFlow<Coordinates?> = location.myLocation
-    val theme: StateFlow<ThemePreference> = settings.theme
+    val theme: StateFlow<ThemePreference?> = settings.theme
     private var listenersJob: Job? = null
 
     // Restore the session if Firebase still has a signed-in user
@@ -200,7 +200,9 @@ class AppViewModel(
     fun changePassword(currentPassword: String, newPassword: String, onChanged: () -> Unit) =
         runAction("Password changed.", onChanged) { repository.changePassword(currentPassword, newPassword) }
 
-    fun setTheme(theme: ThemePreference) = settings.setTheme(theme)
+    fun setTheme(theme: ThemePreference) {
+        viewModelScope.launch { messenger.attempt(errorPrefix = "Could not save the appearance. ") { settings.setTheme(theme) } }
+    }
 
     // Wallet
 

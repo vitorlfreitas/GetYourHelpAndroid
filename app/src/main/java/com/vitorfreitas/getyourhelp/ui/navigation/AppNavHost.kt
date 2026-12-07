@@ -18,6 +18,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import com.vitorfreitas.getyourhelp.AppViewModel
 import com.vitorfreitas.getyourhelp.data.AppUser
+import com.vitorfreitas.getyourhelp.data.ThemePreference
 import com.vitorfreitas.getyourhelp.location.openInMaps
 import com.vitorfreitas.getyourhelp.ui.browse.BrowseScreen
 import com.vitorfreitas.getyourhelp.ui.chat.ChatScreen
@@ -86,7 +87,7 @@ fun AppNavHost(appVm: AppViewModel, user: AppUser, navController: NavHostControl
         }
         composable<ProfileRoute> { entry ->
             ProfileScreen(
-                user = user, tasks = appState.tasks, reviews = appState.reviews, theme = theme,
+                user = user, tasks = appState.tasks, reviews = appState.reviews, theme = theme ?: ThemePreference.SYSTEM,
                 actions = ProfileActions(
                     onOpenPersonalInfo = { entry.open(PersonalInfoRoute) },
                     onOpenPassword = { entry.open(ChangePasswordRoute) },
@@ -123,7 +124,7 @@ fun AppNavHost(appVm: AppViewModel, user: AppUser, navController: NavHostControl
             ReviewsScreen(reviews = appState.reviews, onBack = { entry.back() })
         }
         composable<CreateTaskRoute> { entry ->
-            val formVm: TaskFormViewModel = viewModel(factory = TaskFormViewModel.CreateFactory)
+            val formVm: TaskFormViewModel = viewModel(factory = TaskFormViewModel.createFactory(user.uid))
             val state by formVm.state.collectAsStateWithLifecycle()
             // Open the new task. The form leaves the back stack, so Back returns to where the user started.
             LaunchedEffect(state.savedTaskId) {
@@ -131,7 +132,8 @@ fun AppNavHost(appVm: AppViewModel, user: AppUser, navController: NavHostControl
             }
             TaskFormScreen(
                 TaskFormMode.CREATE, state, onUseCurrentLocation = formVm::useCurrentLocation,
-                onLocationDenied = appVm::locationPermissionDenied, onSubmit = { formVm.submit(user, it) }, onBack = { entry.back() }
+                onLocationDenied = appVm::locationPermissionDenied, onSubmit = { formVm.submit(user, it) }, onBack = { entry.back() },
+                onSaveDraft = formVm::saveDraft, onDiscardDraft = formVm::discardDraft
             )
         }
         composable<EditTaskRoute> { entry ->

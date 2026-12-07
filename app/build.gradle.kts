@@ -4,6 +4,8 @@ plugins {
     // Generates serializers for the navigation route classes
     id("org.jetbrains.kotlin.plugin.serialization")
     id("com.google.gms.google-services")
+    // Generates the Room database code from the @Entity, @Dao and @Database annotations
+    id("com.google.devtools.ksp")
 }
 
 android {
@@ -60,6 +62,12 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:35.1.0"))
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-firestore")
+
+    // On-device storage
+    implementation("androidx.room:room-runtime:2.8.5")
+    implementation("androidx.room:room-ktx:2.8.5")
+    ksp("androidx.room:room-compiler:2.8.5")
+    implementation("androidx.datastore:datastore-preferences:1.3.0")
 
     // GPS: the fused location provider from Google Play services finds the phone's position
     implementation("com.google.android.gms:play-services-location:21.4.0")

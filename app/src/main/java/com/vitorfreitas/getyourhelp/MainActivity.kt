@@ -31,9 +31,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val container = (application as GetYourHelpApplication).container
         setContent {
-            // Light, dark or the phone's setting, as chosen in Profile > Appearance
+            // Light, dark or the phone's setting, as chosen in Profile > Appearance. Nothing is drawn
+            // until it has been read from DataStore (a few ms), so the app never flashes the wrong theme.
             val themePreference by container.settings.theme.collectAsStateWithLifecycle()
-            val darkTheme = when (themePreference) {
+            val darkTheme = when (themePreference ?: return@setContent) {
                 ThemePreference.SYSTEM -> isSystemInDarkTheme()
                 ThemePreference.LIGHT -> false
                 ThemePreference.DARK -> true

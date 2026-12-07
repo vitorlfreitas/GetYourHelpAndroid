@@ -7,8 +7,13 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import com.vitorfreitas.getyourhelp.auth.GoogleSignInHelper
 import com.vitorfreitas.getyourhelp.data.MarketplaceRepository
 import com.vitorfreitas.getyourhelp.data.SettingsStore
+import com.vitorfreitas.getyourhelp.data.local.AppDatabase
+import com.vitorfreitas.getyourhelp.data.local.TaskDraftStore
 import com.vitorfreitas.getyourhelp.location.LocationService
 import com.vitorfreitas.getyourhelp.ui.UserMessenger
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 // GitHub URL: https://github.com/vitorlfreitas/GetYourHelpAndroid
 
@@ -19,16 +24,21 @@ class GetYourHelpApplication : Application() {
 
 /**
  * The objects shared by the whole app, created once (simple manual dependency injection).
- * ViewModels get them through their factories: Firebase, the snackbar queue, GPS, Google sign-in
- * and the phone's own settings.
+ * ViewModels get them through their factories: Firebase, the snackbar queue, GPS, Google sign-in,
+ * and the on-device storage (settings in DataStore, task drafts in the Room database).
  */
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
+    /** For disk work that must finish even after the screen that started it has closed. */
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val database = AppDatabase.create(appContext)
+
     val repository = MarketplaceRepository()
     val messenger = UserMessenger()
     val location = LocationService(appContext)
     val googleSignIn = GoogleSignInHelper(appContext)
-    val settings = SettingsStore(appContext)
+    val settings = SettingsStore(appContext, appScope)
+    val drafts = TaskDraftStore(database.taskDraftDao(), appScope)
 }
 
 /** Gives a ViewModel factory access to the [AppContainer]. */

@@ -14,6 +14,7 @@ import com.vitorfreitas.getyourhelp.data.PaymentMethod
 import com.vitorfreitas.getyourhelp.data.TaskItem
 import com.vitorfreitas.getyourhelp.data.TaskStatus
 import com.vitorfreitas.getyourhelp.data.TaskType
+import com.vitorfreitas.getyourhelp.data.local.TaskDraftStore
 import com.vitorfreitas.getyourhelp.location.LocationService
 import com.vitorfreitas.getyourhelp.location.approximate
 import com.vitorfreitas.getyourhelp.ui.UserMessenger
@@ -31,11 +32,13 @@ import kotlinx.coroutines.launch
 data class LocationFill(val id: Long, val label: String)
 
 /**
- * initial is null while the task to edit is loading. paymentLocked: someone has applied, so the
- * payment can't change. savedTaskId and loadFailed tell the screen to close.
+ * initial is null while the task to edit (or the saved draft) is loading. draftSavedAt: the form was
+ * filled in from a draft saved at that time. paymentLocked: someone has applied, so the payment
+ * can't change. savedTaskId and loadFailed tell the screen to close.
  */
 data class TaskFormState(
     val initial: TaskInput? = null,
+    val draftSavedAt: Long? = null,
     val paymentLocked: Boolean = false,
     val busy: Boolean = false,
     val locating: Boolean = false,
@@ -50,20 +53,33 @@ private data class Place(val label: String, val coordinates: Coordinates?)
 /**
  * Posts a new task ([editTaskId] = null) or edits an open one. The form fields live in the screen.
  * Each task gets an approximate position when possible: from GPS, or by looking up the typed place.
+ *
+ * A new task is auto-saved as a draft in the phone's database ([drafts]), for [draftOwnerId]. The
+ * form starts from that draft, and the draft is deleted once the task is published. Edits are not
+ * drafted: the task already exists in Firestore.
  */
 class TaskFormViewModel(
     private val repository: MarketplaceRepository,
     private val location: LocationService,
     private val messenger: UserMessenger,
+    private val drafts: TaskDraftStore,
+    private val draftOwnerId: String?,
     editTaskId: String?
 ) : ViewModel() {
-    private val _state = MutableStateFlow(TaskFormState(initial = if (editTaskId == null) TaskInput.Empty else null))
+    private val _state = MutableStateFlow(TaskFormState())
     val state = _state.asStateFlow()
     private var original: TaskItem? = null // the task being edited
     private var knownPlace: Place? = null // a place name with a known position (saved, or found with GPS)
     private var fillCount = 0L
+    private var lastDraft: TaskInput? = null // what is in the database, to skip saving the same form again
+    private var published = false
 
     init {
+        if (editTaskId == null) viewModelScope.launch {
+            val draft = draftOwnerId?.let { drafts.load(it) }
+            lastDraft = draft?.input
+            _state.update { it.copy(initial = draft?.input ?: TaskInput.Empty, draftSavedAt = draft?.savedAt) }
+        }
         if (editTaskId != null) viewModelScope.launch {
             val loaded = messenger.attempt(errorPrefix = "Could not open the task for editing. ") {
                 val task = repository.getTask(editTaskId)?.takeIf { it.status == TaskStatus.OPEN }
@@ -96,6 +112,22 @@ class TaskFormViewModel(
         }
     }
 
+    /** Saves the form as the draft. Ignored while publishing and afterwards, so a published task is not drafted again. */
+    fun saveDraft(input: TaskInput) {
+        val ownerId = draftOwnerId ?: return
+        if (published || state.value.busy || state.value.initial == null || input == lastDraft) return
+        lastDraft = input
+        drafts.save(ownerId, input)
+    }
+
+    /** Deletes the draft and empties the form. */
+    fun discardDraft() {
+        val ownerId = draftOwnerId ?: return
+        lastDraft = null
+        drafts.delete(ownerId)
+        _state.update { it.copy(initial = TaskInput.Empty, draftSavedAt = null) }
+    }
+
     /** Checks the form again (the button is not the only safeguard), then publishes or saves the task. */
     fun submit(owner: AppUser, input: TaskInput) {
         val validation = TaskValidator.validate(input)
@@ -115,6 +147,10 @@ class TaskFormViewModel(
             ) {
                 val task = taskFrom(input, validation.parsedAmount, owner)
                 val taskId = if (editing == null) repository.createTask(task) else editing.id.also { repository.updateTask(editing, task) }
+                if (editing == null && draftOwnerId != null) {
+                    published = true
+                    drafts.delete(draftOwnerId)
+                }
                 _state.update { it.copy(savedTaskId = taskId) }
             }
             _state.update { it.copy(busy = false) }
@@ -141,13 +177,16 @@ class TaskFormViewModel(
     }
 
     companion object {
-        val CreateFactory = viewModelFactory {
-            initializer { appContainer().let { TaskFormViewModel(it.repository, it.location, it.messenger, editTaskId = null) } }
+        /** For posting a new task as [ownerId], whose draft the form starts from. */
+        fun createFactory(ownerId: String) = viewModelFactory {
+            initializer {
+                appContainer().let { TaskFormViewModel(it.repository, it.location, it.messenger, it.drafts, ownerId, editTaskId = null) }
+            }
         }
         val EditFactory = viewModelFactory {
             initializer {
                 val taskId = createSavedStateHandle().toRoute<EditTaskRoute>().taskId
-                appContainer().let { TaskFormViewModel(it.repository, it.location, it.messenger, taskId) }
+                appContainer().let { TaskFormViewModel(it.repository, it.location, it.messenger, it.drafts, draftOwnerId = null, taskId) }
             }
         }
     }

@@ -20,10 +20,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -40,10 +43,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,14 +59,19 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.vitorfreitas.getyourhelp.data.PaymentMethod
 import com.vitorfreitas.getyourhelp.data.TaskCategory
 import com.vitorfreitas.getyourhelp.data.TaskType
+import com.vitorfreitas.getyourhelp.ui.components.ConfirmDialog
 import com.vitorfreitas.getyourhelp.ui.components.LoadingIndicator
 import com.vitorfreitas.getyourhelp.ui.components.icon
 import com.vitorfreitas.getyourhelp.ui.components.rememberLocationAccess
 import com.vitorfreitas.getyourhelp.validation.TaskInput
+import com.vitorfreitas.getyourhelp.ui.formatRelativeTime
 import com.vitorfreitas.getyourhelp.validation.TaskValidator
+import kotlinx.coroutines.delay
 
 // GitHub URL: https://github.com/vitorlfreitas/GetYourHelpAndroid
 
@@ -71,9 +81,16 @@ enum class TaskFormMode(val title: String, val submitLabel: String) {
     EDIT("Edit task", "Save changes")
 }
 
+/** How long after the last change the draft is saved, so it is not written on every key press. */
+private const val DRAFT_SAVE_DELAY_MS = 500L
+
 /**
  * Form to publish or edit a task. After the first tap on the button, each invalid field shows
  * what is wrong under it ([TaskValidator]), updating as the user types.
+ *
+ * With [onSaveDraft] (new tasks only), the form is saved as a draft shortly after each change, when
+ * the app goes to the background and when the screen closes. A restored draft shows a card with
+ * a Discard button ([onDiscardDraft]).
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -83,21 +100,25 @@ fun TaskFormScreen(
     onUseCurrentLocation: () -> Unit,
     onLocationDenied: () -> Unit,
     onSubmit: (TaskInput) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onSaveDraft: ((TaskInput) -> Unit)? = null,
+    onDiscardDraft: () -> Unit = {}
 ) {
-    val initial = state.initial ?: return LoadingIndicator() // the task to edit is still loading
+    val initial = state.initial ?: return LoadingIndicator() // the task to edit (or the draft) is still loading
     val locationFill = state.locationFill
-    // rememberSaveable keeps what was typed when the phone is rotated
-    var title by rememberSaveable { mutableStateOf(initial.title) }
-    var description by rememberSaveable { mutableStateOf(initial.description) }
-    var category by rememberSaveable { mutableStateOf(initial.category) }
-    var location by rememberSaveable { mutableStateOf(initial.location) }
-    var scheduledAt by rememberSaveable { mutableStateOf(initial.scheduledAt) }
-    var type by rememberSaveable { mutableStateOf(initial.type) }
-    var amount by rememberSaveable { mutableStateOf(initial.amount) }
-    var cash by rememberSaveable { mutableStateOf(PaymentMethod.CASH in initial.paymentMethods) }
-    var bank by rememberSaveable { mutableStateOf(PaymentMethod.BANK_TRANSFER in initial.paymentMethods) }
-    var showErrors by rememberSaveable { mutableStateOf(false) }
+    // rememberSaveable keeps what was typed when the phone is rotated. The fields start again from
+    // `initial` when it changes, e.g. to an empty form after discarding the draft.
+    var title by rememberSaveable(initial) { mutableStateOf(initial.title) }
+    var description by rememberSaveable(initial) { mutableStateOf(initial.description) }
+    var category by rememberSaveable(initial) { mutableStateOf(initial.category) }
+    var location by rememberSaveable(initial) { mutableStateOf(initial.location) }
+    var scheduledAt by rememberSaveable(initial) { mutableStateOf(initial.scheduledAt) }
+    var type by rememberSaveable(initial) { mutableStateOf(initial.type) }
+    var amount by rememberSaveable(initial) { mutableStateOf(initial.amount) }
+    var cash by rememberSaveable(initial) { mutableStateOf(PaymentMethod.CASH in initial.paymentMethods) }
+    var bank by rememberSaveable(initial) { mutableStateOf(PaymentMethod.BANK_TRANSFER in initial.paymentMethods) }
+    var showErrors by rememberSaveable(initial) { mutableStateOf(false) }
+    var confirmDiscard by rememberSaveable { mutableStateOf(false) }
 
     // Put a place found with GPS into the field once. The id is saved, so rotating the phone does
     // not overwrite what the user typed afterwards.
@@ -126,6 +147,29 @@ fun TaskFormScreen(
     val validation = TaskValidator.validate(input)
     fun shown(error: String?) = error.takeIf { showErrors }
 
+    if (onSaveDraft != null) {
+        val latestInput by rememberUpdatedState(input)
+        // Typing restarts the wait, so the draft is written once the user pauses
+        LaunchedEffect(input) {
+            delay(DRAFT_SAVE_DELAY_MS)
+            onSaveDraft(input)
+        }
+        // Save straight away when the app goes to the background (Android may then stop it) or the screen closes
+        LifecycleEventEffect(Lifecycle.Event.ON_STOP) { onSaveDraft(latestInput) }
+        DisposableEffect(Unit) { onDispose { onSaveDraft(latestInput) } }
+    }
+    if (confirmDiscard) {
+        ConfirmDialog(
+            title = "Discard draft?",
+            message = "Everything you filled in will be deleted.",
+            confirmLabel = "Discard",
+            onConfirm = { confirmDiscard = false; onDiscardDraft() },
+            onDismiss = { confirmDiscard = false },
+            dismissLabel = "Keep",
+            destructive = true
+        )
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -145,6 +189,7 @@ fun TaskFormScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
         ) {
+            state.draftSavedAt?.let { savedAt -> DraftRestoredCard(savedAt, onDiscard = { confirmDiscard = true }) }
             SectionTitle("What do you need help with?")
             OutlinedTextField(
                 value = title,
@@ -294,6 +339,28 @@ fun TaskFormScreen(
                 )
             }
             Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+/** Tells the user the form was filled in from their unfinished task, with a button to start again. */
+@Composable
+private fun DraftRestoredCard(savedAt: Long, onDiscard: () -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+        ),
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+    ) {
+        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.EditNote, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Draft restored", style = MaterialTheme.typography.titleSmall)
+                Text("Last saved ${formatRelativeTime(savedAt).lowercase()}", style = MaterialTheme.typography.bodySmall)
+            }
+            TextButton(onClick = onDiscard) { Text("Discard") }
         }
     }
 }
