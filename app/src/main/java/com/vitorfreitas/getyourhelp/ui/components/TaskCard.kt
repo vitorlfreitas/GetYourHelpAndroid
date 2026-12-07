@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -29,8 +30,9 @@ import com.vitorfreitas.getyourhelp.ui.theme.AppTheme
 // GitHub URL: https://github.com/vitorlfreitas/GetYourHelpAndroid
 
 /**
- * A task in a list. [distanceKm] shows "1.2 km away" when known; [badge] is an optional label for the
- * top-right corner, e.g. the status of the user's application.
+ * A task in a list. [distanceKm] shows "1.2 km away" when known; [matchesInterests] adds a green
+ * "Matches your task interests" line; [badge] is an optional label for the top-right corner, e.g. the
+ * status of the user's application.
  */
 @Composable
 fun TaskCard(
@@ -38,6 +40,7 @@ fun TaskCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     distanceKm: Double? = null,
+    matchesInterests: Boolean = false,
     badge: (@Composable () -> Unit)? = null
 ) {
     val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
@@ -65,6 +68,15 @@ fun TaskCard(
                 if (badge != null) {
                     Spacer(Modifier.width(8.dp))
                     badge()
+                }
+            }
+            if (matchesInterests) {
+                val green = AppTheme.extendedColors.success
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = green, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Matches your task interests", style = MaterialTheme.typography.labelMedium, color = green)
                 }
             }
             Spacer(Modifier.height(12.dp))

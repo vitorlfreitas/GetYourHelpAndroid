@@ -85,6 +85,9 @@ fun TaskItem.hasChatFor(userId: String): Boolean =
 
 val TaskItem.chatIsOpen: Boolean get() = status == TaskStatus.ASSIGNED
 
+/** True if the task's category is one of the task interests the user picked on their profile. */
+fun TaskItem.matchesInterestsOf(user: AppUser): Boolean = category in user.helperCategories
+
 /** A helper's application (collection `applications`, id "<taskId>_<helperId>": one per helper and task). */
 data class TaskApplication(
     val id: String, val taskId: String, val helperId: String, val helperName: String,

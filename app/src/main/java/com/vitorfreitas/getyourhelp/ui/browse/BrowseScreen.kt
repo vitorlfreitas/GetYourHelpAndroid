@@ -56,6 +56,7 @@ import com.vitorfreitas.getyourhelp.data.AppUser
 import com.vitorfreitas.getyourhelp.data.Coordinates
 import com.vitorfreitas.getyourhelp.data.TaskCategory
 import com.vitorfreitas.getyourhelp.data.TaskItem
+import com.vitorfreitas.getyourhelp.data.matchesInterestsOf
 import com.vitorfreitas.getyourhelp.ui.components.EmptyState
 import com.vitorfreitas.getyourhelp.ui.components.LoadingIndicator
 import com.vitorfreitas.getyourhelp.ui.components.TaskCard
@@ -192,7 +193,12 @@ fun BrowseScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(visible, key = { it.task.id }) { item ->
-                        TaskCard(item.task, onClick = { onOpenTask(item.task) }, distanceKm = item.distanceKm)
+                        TaskCard(
+                            item.task,
+                            onClick = { onOpenTask(item.task) },
+                            distanceKm = item.distanceKm,
+                            matchesInterests = item.task.matchesInterestsOf(user)
+                        )
                     }
                 }
             }
