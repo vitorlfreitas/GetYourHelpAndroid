@@ -1,6 +1,4 @@
-<!-- App icon symbol: "volunteer activism" (a hand holding a heart) from Google's Material Symbols,
-     Apache License 2.0. Scaled from its 960 x 960 grid into the 108dp adaptive icon canvas so it
-     stays inside the 66dp safe zone that launchers never crop. -->
+<!-- App icon symbol: "volunteer activism" (a hand holding a heart) from Google's Material Symbols -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
