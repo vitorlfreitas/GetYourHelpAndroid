@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.AP
 import androidx.lifecycle.viewmodel.CreationExtras
 import com.vitorfreitas.getyourhelp.auth.GoogleSignInHelper
 import com.vitorfreitas.getyourhelp.data.MarketplaceRepository
+import com.vitorfreitas.getyourhelp.data.SettingsStore
 import com.vitorfreitas.getyourhelp.location.LocationService
 import com.vitorfreitas.getyourhelp.ui.UserMessenger
 
@@ -18,7 +19,8 @@ class GetYourHelpApplication : Application() {
 
 /**
  * The objects shared by the whole app, created once (simple manual dependency injection).
- * ViewModels get them through their factories: Firebase, the snackbar queue, GPS and Google sign-in.
+ * ViewModels get them through their factories: Firebase, the snackbar queue, GPS, Google sign-in
+ * and the phone's own settings.
  */
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
@@ -26,6 +28,7 @@ class AppContainer(context: Context) {
     val messenger = UserMessenger()
     val location = LocationService(appContext)
     val googleSignIn = GoogleSignInHelper(appContext)
+    val settings = SettingsStore(appContext)
 }
 
 /** Gives a ViewModel factory access to the [AppContainer]. */

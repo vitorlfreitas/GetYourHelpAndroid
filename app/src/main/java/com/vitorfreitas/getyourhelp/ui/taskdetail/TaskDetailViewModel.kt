@@ -11,6 +11,7 @@ import com.vitorfreitas.getyourhelp.appContainer
 import com.vitorfreitas.getyourhelp.data.AppUser
 import com.vitorfreitas.getyourhelp.data.MarketplaceRepository
 import com.vitorfreitas.getyourhelp.data.PaymentMethod
+import com.vitorfreitas.getyourhelp.data.ReviewRecord
 import com.vitorfreitas.getyourhelp.data.TaskApplication
 import com.vitorfreitas.getyourhelp.data.TaskItem
 import com.vitorfreitas.getyourhelp.data.errorMessage
@@ -28,7 +29,8 @@ import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * What the task details page shows. applications are only loaded for the task owner, and
- * myApplication is the signed-in helper's own application for this task.
+ * myApplication is the signed-in helper's own application for this task. myReview is the review the
+ * user wrote for this task (null: not reviewed yet).
  */
 data class TaskDetailState(
     val task: TaskItem? = null,
@@ -36,6 +38,7 @@ data class TaskDetailState(
     val applications: List<TaskApplication> = emptyList(),
     val myApplication: TaskApplication? = null,
     val hasReported: Boolean = false,
+    val myReview: ReviewRecord? = null,
     val busy: Boolean = false
 )
 
@@ -79,6 +82,17 @@ class TaskDetailViewModel(
                 false
             }
             _state.update { it.copy(hasReported = reported) }
+        }
+        viewModelScope.launch {
+            // Not critical either: the server refuses a second review of the same task
+            val review = try {
+                repository.myReview(taskId, userId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            _state.update { it.copy(myReview = review) }
         }
     }
 
@@ -124,8 +138,10 @@ class TaskDetailViewModel(
         _state.update { state -> state.copy(hasReported = true) }
     }
 
-    fun review(user: AppUser, rating: Int, comment: String) =
-        runAction("Review submitted. Thank you!") { repository.submitReview(it, user, rating, comment) }
+    fun review(user: AppUser, rating: Int, comment: String) = runAction("Review submitted. Thank you!") {
+        val review = repository.submitReview(it, user, rating, comment)
+        _state.update { state -> state.copy(myReview = review) }
+    }
 
     /** Runs an action on the current task with the buttons disabled, then shows [successMessage] or the error. */
     private fun runAction(successMessage: String, action: suspend (TaskItem) -> Unit) {

@@ -1,6 +1,8 @@
 package com.vitorfreitas.getyourhelp.data
 
+import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.UserProfileChangeRequest
@@ -45,7 +47,10 @@ class MarketplaceRepository {
             uid = user.uid,
             displayName = doc.getString("displayName") ?: user.displayName ?: user.email.orEmpty(),
             email = user.email.orEmpty(),
-            helperCategories = doc.getStringList("helperCategories").mapNotNull(::categoryFromStored).distinct()
+            helperCategories = doc.getStringList("helperCategories").mapNotNull(::categoryFromStored).distinct(),
+            phone = doc.getString("phone").orEmpty(),
+            address = doc.getString("address").orEmpty(),
+            hasPassword = user.providerData.any { it.providerId == EmailAuthProvider.PROVIDER_ID }
         )
     }
 
@@ -61,7 +66,7 @@ class MarketplaceRepository {
             ?: error("Registration did not return a user.")
         user.updateProfile(UserProfileChangeRequest.Builder().setDisplayName(name.trim()).build()).await()
         saveProfile(user.uid, name.trim(), email.trim())
-        return AppUser(user.uid, name.trim(), email.trim())
+        return AppUser(user.uid, name.trim(), email.trim(), hasPassword = true)
     }
 
     /** Firebase does not say whether the account exists (privacy), so this succeeds either way. */
@@ -71,9 +76,39 @@ class MarketplaceRepository {
 
     fun signOut() = auth.signOut()
 
+    // Profile
+
     suspend fun updateHelperCategories(user: AppUser, categories: List<TaskCategory>): AppUser {
         users.document(user.uid).update("helperCategories", categories.map { it.name }).await()
         return user.copy(helperCategories = categories)
+    }
+
+    /**
+     * Saves the name, phone and address. The name is also saved in Firebase Authentication. Tasks and
+     * applications keep the name they were created with.
+     */
+    suspend fun updatePersonalInfo(user: AppUser, name: String, phone: String, address: String): AppUser {
+        val updated = user.copy(displayName = name.trim(), phone = phone.trim(), address = address.trim())
+        users.document(user.uid).update(mapOf(
+            "displayName" to updated.displayName, "phone" to updated.phone, "address" to updated.address
+        )).await()
+        auth.currentUser?.updateProfile(UserProfileChangeRequest.Builder().setDisplayName(updated.displayName).build())?.await()
+        return updated
+    }
+
+    /**
+     * Firebase only lets someone who signed in recently change their password, so the current
+     * password is checked first (re-authentication), then the new one is saved.
+     */
+    suspend fun changePassword(currentPassword: String, newPassword: String) {
+        val user = auth.currentUser ?: error("You are not signed in.")
+        val email = user.email ?: error("This account has no email address.")
+        try {
+            user.reauthenticate(EmailAuthProvider.getCredential(email, currentPassword)).await()
+        } catch (_: FirebaseAuthInvalidCredentialsException) {
+            error("Your current password is incorrect.")
+        }
+        user.updatePassword(newPassword).await()
     }
 
     /** Creates the profile the first time someone signs in (e.g. with Google), then loads it. */
@@ -266,19 +301,35 @@ class MarketplaceRepository {
         }.await()
     }
 
-    /** After completion, the requester and the helper can each review the other once. */
-    suspend fun submitReview(task: TaskItem, reviewer: AppUser, rating: Int, comment: String) {
+    /** Reviews written about this user, newest first. Anyone signed in may read reviews. */
+    fun observeReviewsAbout(userId: String): Flow<List<ReviewRecord>> =
+        reviews.whereEqualTo("revieweeId", userId).snapshots()
+            .map { snapshot -> snapshot.documents.mapNotNull { it.toReview() }.sortedByDescending { it.createdAt } }
+
+    /** The review this user wrote for a task, or null if they have not reviewed it yet. */
+    suspend fun myReview(taskId: String, userId: String): ReviewRecord? =
+        reviews.document(reviewId(taskId, userId)).get().await().toReview()
+
+    /**
+     * After completion, the requester and the helper can each review the other once. The id
+     * "<taskId>_<reviewerId>" and the transaction make sure of that, and the security rules refuse
+     * to overwrite an existing review.
+     */
+    suspend fun submitReview(task: TaskItem, reviewer: AppUser, rating: Int, comment: String): ReviewRecord {
         val reviewingHelper = reviewer.uid == task.ownerId
-        val alreadyReviewed = reviews.whereEqualTo("reviewerId", reviewer.uid).get().await()
-            .documents.any { it.getString("taskId") == task.id }
-        if (alreadyReviewed) error("You have already reviewed this task.")
+        val ref = reviews.document(reviewId(task.id, reviewer.uid))
         val review = ReviewRecord(
-            id = "", taskId = task.id, reviewerId = reviewer.uid,
+            id = ref.id, taskId = task.id, taskTitle = task.title, reviewerId = reviewer.uid, reviewerName = reviewer.displayName,
             revieweeId = if (reviewingHelper) task.assignedHelperId else task.ownerId,
             revieweeName = if (reviewingHelper) task.assignedHelperName else task.ownerName,
             rating = rating, comment = comment.trim()
         )
-        reviews.document().set(review.toMap()).await()
+        db.runTransaction { transaction ->
+            if (transaction.get(ref).exists()) error("You have already reviewed this task.")
+            transaction.set(ref, review.toMap())
+            null
+        }.await()
+        return review
     }
 
     // Payments
@@ -313,6 +364,9 @@ fun applicationId(taskId: String, helperId: String): String = "${taskId}_$helper
 
 /** Document id of a user's report about a task. The security rules check this format. */
 fun reportId(taskId: String, reporterId: String): String = "${taskId}_$reporterId"
+
+/** Document id of a user's review for a task. The security rules check this format. */
+fun reviewId(taskId: String, reviewerId: String): String = "${taskId}_$reviewerId"
 
 // Enums are stored by name ("OPEN", "CASH"). Volunteer tasks have no payment method, stored as "NOT_APPLICABLE".
 private fun PaymentMethod?.toStored(): String = this?.name ?: "NOT_APPLICABLE"
@@ -353,8 +407,9 @@ private fun TaskReport.toMap() = mapOf(
     "details" to details, "status" to status, "createdAt" to createdAt
 )
 private fun ReviewRecord.toMap() = mapOf(
-    "taskId" to taskId, "reviewerId" to reviewerId, "revieweeId" to revieweeId,
-    "revieweeName" to revieweeName, "rating" to rating, "comment" to comment, "createdAt" to createdAt
+    "taskId" to taskId, "taskTitle" to taskTitle, "reviewerId" to reviewerId, "reviewerName" to reviewerName,
+    "revieweeId" to revieweeId, "revieweeName" to revieweeName, "rating" to rating, "comment" to comment,
+    "createdAt" to createdAt
 )
 
 // Firestore documents -> data classes. A missing or malformed document gives null and is skipped.
@@ -399,6 +454,19 @@ private fun DocumentSnapshot.toChatMessage(): ChatMessage? = try {
         pending = metadata.hasPendingWrites()
     )
 } catch (_: Exception) { null }
+private fun DocumentSnapshot.toReview(): ReviewRecord? {
+    if (!exists()) return null
+    return try {
+        ReviewRecord(
+            id = id, taskId = getString("taskId").orEmpty(), taskTitle = getString("taskTitle").orEmpty(),
+            reviewerId = getString("reviewerId").orEmpty(), reviewerName = getString("reviewerName").orEmpty(),
+            revieweeId = getString("revieweeId").orEmpty(), revieweeName = getString("revieweeName").orEmpty(),
+            // Reviews without a valid rating are skipped instead of counted as 0 stars
+            rating = getLong("rating")?.toInt()?.takeIf { it in 1..5 } ?: return null,
+            comment = getString("comment").orEmpty(), createdAt = getLong("createdAt") ?: 0L
+        )
+    } catch (_: Exception) { null }
+}
 private fun DocumentSnapshot.toPayment(): PaymentRecord? = try {
     PaymentRecord(
         id = id, taskId = getString("taskId").orEmpty(), taskTitle = getString("taskTitle").orEmpty(),

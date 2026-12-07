@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -27,15 +26,12 @@ import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -51,16 +47,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.vitorfreitas.getyourhelp.R
+import com.vitorfreitas.getyourhelp.ui.components.FormTextField
+import com.vitorfreitas.getyourhelp.ui.components.PasswordTextField
 import com.vitorfreitas.getyourhelp.validation.AuthValidator
 
 // GitHub URL: https://github.com/vitorlfreitas/GetYourHelpAndroid
@@ -139,7 +134,7 @@ fun LoginScreen(
             )
             Spacer(Modifier.height(12.dp))
             if (registerMode) {
-                AuthTextField(
+                FormTextField(
                     value = name,
                     onValueChange = { name = it; onClearError() },
                     label = "Name",
@@ -148,7 +143,7 @@ fun LoginScreen(
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next)
                 )
             }
-            AuthTextField(
+            FormTextField(
                 value = email,
                 onValueChange = { email = it; onClearError() },
                 label = "Email",
@@ -217,62 +212,6 @@ fun LoginScreen(
             onDismiss = { showResetDialog = false }
         )
     }
-}
-
-@Composable
-private fun AuthTextField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    label: String,
-    icon: ImageVector,
-    error: String?,
-    keyboardOptions: KeyboardOptions
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label) },
-        leadingIcon = { Icon(icon, contentDescription = null) },
-        isError = error != null,
-        supportingText = if (error != null) { { Text(error) } } else null,
-        singleLine = true,
-        keyboardOptions = keyboardOptions,
-        modifier = Modifier.fillMaxWidth()
-    )
-}
-
-@Composable
-private fun PasswordTextField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    label: String,
-    error: String?,
-    visible: Boolean,
-    onToggleVisible: () -> Unit,
-    imeAction: ImeAction,
-    onDone: () -> Unit
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label) },
-        leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
-        trailingIcon = {
-            IconButton(onClick = onToggleVisible) {
-                Icon(
-                    if (visible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                    contentDescription = if (visible) "Hide password" else "Show password"
-                )
-            }
-        },
-        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
-        isError = error != null,
-        supportingText = if (error != null) { { Text(error) } } else null,
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = imeAction),
-        keyboardActions = KeyboardActions(onDone = { onDone() }),
-        modifier = Modifier.fillMaxWidth()
-    )
 }
 
 /** A line with "or" in the middle, between the email form and the Google button. */

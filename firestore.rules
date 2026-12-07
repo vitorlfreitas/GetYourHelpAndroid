@@ -189,25 +189,32 @@ service cloud.firestore {
       allow list, update, delete: if false;
     }
 
-    // Reviews (rating 1-5) can only be written for a COMPLETED task
+    // Reviews (rating 1-5, optional comment) can only be written for a COMPLETED task, by its requester
+    // about the helper or by the helper about the requester. The document id is "<taskId>_<reviewerId>",
+    // and an existing review cannot be overwritten, so each person reviews a task only once.
+    // Anyone signed in can read reviews, so ratings can be shown on profiles
     match /reviews/{reviewId} {
+      // The reviewer and the person reviewed are the task's two members, and they are different people
+      function reviewMembersOk(review, task) {
+        return task.status == 'COMPLETED'
+          && task.assignedHelperId != ''
+          && request.auth.uid in [task.ownerId, task.assignedHelperId]
+          && review.revieweeId in [task.ownerId, task.assignedHelperId]
+          && review.revieweeId != request.auth.uid;
+      }
+
       allow read: if signedIn();
       allow create: if signedIn()
+        && reviewId == request.resource.data.taskId + '_' + request.auth.uid
+        && request.resource.data.keys().hasOnly(['taskId', 'taskTitle', 'reviewerId', 'reviewerName',
+                                                 'revieweeId', 'revieweeName', 'rating', 'comment', 'createdAt'])
         && request.resource.data.reviewerId == request.auth.uid
         && request.resource.data.rating is int
         && request.resource.data.rating >= 1
         && request.resource.data.rating <= 5
-        && taskExists(request.resource.data.taskId)
-        && taskData(request.resource.data.taskId).status == 'COMPLETED'
-        && request.auth.uid in [
-          taskData(request.resource.data.taskId).ownerId,
-          taskData(request.resource.data.taskId).assignedHelperId
-        ]
-        && request.resource.data.revieweeId in [
-          taskData(request.resource.data.taskId).ownerId,
-          taskData(request.resource.data.taskId).assignedHelperId
-        ]
-        && request.resource.data.revieweeId != request.auth.uid;
+        && request.resource.data.comment is string
+        && request.resource.data.comment.size() <= 500
+        && reviewMembersOk(request.resource.data, taskData(request.resource.data.taskId));
       allow update, delete: if false;
     }
   }

@@ -35,7 +35,19 @@ enum class ApplicationStatus(val label: String) {
 /** The app never moves money: a payment record only goes from PENDING to MARKED_PAID. */
 enum class PaymentStatus(val label: String) { PENDING("Pending"), MARKED_PAID("Marked as paid") }
 
-data class AppUser(val uid: String, val displayName: String, val email: String, val helperCategories: List<TaskCategory> = emptyList())
+/**
+ * The signed-in user's profile (collection `users`, readable only by its owner). phone and address
+ * are optional (empty). hasPassword is false for accounts that only sign in with Google.
+ */
+data class AppUser(
+    val uid: String,
+    val displayName: String,
+    val email: String,
+    val helperCategories: List<TaskCategory> = emptyList(),
+    val phone: String = "",
+    val address: String = "",
+    val hasPassword: Boolean = true
+)
 
 /** A point on the map. Tasks store it rounded to about 100 m, so they never reveal an exact address. */
 data class Coordinates(val latitude: Double, val longitude: Double)
@@ -101,8 +113,29 @@ data class TaskReport(
     val status: String = "SUBMITTED", val createdAt: Long = System.currentTimeMillis()
 )
 
-/** A 1-5 star review after a completed task (collection `reviews`). */
+/**
+ * A 1-5 star review after a completed task (collection `reviews`, id "<taskId>_<reviewerId>": the
+ * requester and the helper can each review the other once per task).
+ */
 data class ReviewRecord(
-    val id: String, val taskId: String, val reviewerId: String, val revieweeId: String, val revieweeName: String,
-    val rating: Int, val comment: String, val createdAt: Long = System.currentTimeMillis()
+    val id: String, val taskId: String, val taskTitle: String, val reviewerId: String, val reviewerName: String,
+    val revieweeId: String, val revieweeName: String, val rating: Int, val comment: String,
+    val createdAt: Long = System.currentTimeMillis()
 )
+
+/**
+ * The average star rating, how many reviews it is based on, and how many reviews gave each number
+ * of stars (starCounts[0] is 1 star, starCounts[4] is 5 stars).
+ */
+data class RatingSummary(val average: Double, val count: Int, val starCounts: List<Int>) {
+    companion object {
+        fun of(reviews: List<ReviewRecord>): RatingSummary {
+            val ratings = reviews.map { it.rating.coerceIn(1, 5) }
+            return RatingSummary(
+                average = if (ratings.isEmpty()) 0.0 else ratings.average(),
+                count = ratings.size,
+                starCounts = (1..5).map { stars -> ratings.count { it == stars } }
+            )
+        }
+    }
+}

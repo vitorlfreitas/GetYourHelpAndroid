@@ -34,6 +34,12 @@ import kotlinx.serialization.Serializable
 /** The chat between a task's requester and its accepted helper. */
 @Serializable data class ChatRoute(val taskId: String)
 
+// Pages opened from the Profile tab
+@Serializable data object PersonalInfoRoute
+@Serializable data object ChangePasswordRoute
+@Serializable data object InterestsRoute
+@Serializable data object ReviewsRoute
+
 /** The tabs of the bottom navigation bar, in display order. The icon is filled when the tab is selected. */
 enum class TopLevelDestination(
     val route: Any,

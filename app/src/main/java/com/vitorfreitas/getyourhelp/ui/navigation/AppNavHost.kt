@@ -26,7 +26,12 @@ import com.vitorfreitas.getyourhelp.ui.create.TaskFormMode
 import com.vitorfreitas.getyourhelp.ui.create.TaskFormScreen
 import com.vitorfreitas.getyourhelp.ui.create.TaskFormViewModel
 import com.vitorfreitas.getyourhelp.ui.mytasks.MyTasksScreen
+import com.vitorfreitas.getyourhelp.ui.profile.ChangePasswordScreen
+import com.vitorfreitas.getyourhelp.ui.profile.InterestsScreen
+import com.vitorfreitas.getyourhelp.ui.profile.PersonalInfoScreen
+import com.vitorfreitas.getyourhelp.ui.profile.ProfileActions
 import com.vitorfreitas.getyourhelp.ui.profile.ProfileScreen
+import com.vitorfreitas.getyourhelp.ui.profile.ReviewsScreen
 import com.vitorfreitas.getyourhelp.ui.taskdetail.TaskDetailActions
 import com.vitorfreitas.getyourhelp.ui.taskdetail.TaskDetailScreen
 import com.vitorfreitas.getyourhelp.ui.taskdetail.TaskDetailViewModel
@@ -43,6 +48,7 @@ import com.vitorfreitas.getyourhelp.ui.wallet.WalletScreen
 fun AppNavHost(appVm: AppViewModel, user: AppUser, navController: NavHostController, modifier: Modifier = Modifier) {
     val appState by appVm.state.collectAsStateWithLifecycle()
     val myLocation by appVm.myLocation.collectAsStateWithLifecycle()
+    val theme by appVm.theme.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     // Taps during a screen transition are ignored, so a double tap cannot open a screen twice
@@ -78,8 +84,43 @@ fun AppNavHost(appVm: AppViewModel, user: AppUser, navController: NavHostControl
             LaunchedEffect(Unit) { appVm.refreshPayments() }
             WalletScreen(payments = appState.payments, userId = user.uid, busy = appState.busy, onMarkPaid = appVm::markPayment)
         }
-        composable<ProfileRoute> {
-            ProfileScreen(user = user, busy = appState.busy, onSaveCategories = appVm::updateCategories, onSignOut = appVm::signOut)
+        composable<ProfileRoute> { entry ->
+            ProfileScreen(
+                user = user, tasks = appState.tasks, reviews = appState.reviews, theme = theme,
+                actions = ProfileActions(
+                    onOpenPersonalInfo = { entry.open(PersonalInfoRoute) },
+                    onOpenPassword = { entry.open(ChangePasswordRoute) },
+                    onOpenReviews = { entry.open(ReviewsRoute) },
+                    onOpenInterests = { entry.open(InterestsRoute) },
+                    onThemeChange = appVm::setTheme,
+                    onSignOut = appVm::signOut
+                )
+            )
+        }
+        // Each profile page goes back to Profile once its change is saved
+        composable<PersonalInfoRoute> { entry ->
+            PersonalInfoScreen(
+                user = user, busy = appState.busy,
+                onSave = { name, phone, address -> appVm.savePersonalInfo(name, phone, address, onSaved = { entry.back() }) },
+                onBack = { entry.back() }
+            )
+        }
+        composable<ChangePasswordRoute> { entry ->
+            ChangePasswordScreen(
+                busy = appState.busy,
+                onChange = { current, new -> appVm.changePassword(current, new, onChanged = { entry.back() }) },
+                onBack = { entry.back() }
+            )
+        }
+        composable<InterestsRoute> { entry ->
+            InterestsScreen(
+                saved = user.helperCategories, busy = appState.busy,
+                onSave = { appVm.updateCategories(it, onSaved = { entry.back() }) },
+                onBack = { entry.back() }
+            )
+        }
+        composable<ReviewsRoute> { entry ->
+            ReviewsScreen(reviews = appState.reviews, onBack = { entry.back() })
         }
         composable<CreateTaskRoute> { entry ->
             val formVm: TaskFormViewModel = viewModel(factory = TaskFormViewModel.CreateFactory)

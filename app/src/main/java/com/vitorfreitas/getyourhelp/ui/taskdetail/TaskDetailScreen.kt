@@ -33,7 +33,6 @@ import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Place
-import androidx.compose.material.icons.outlined.RateReview
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.Button
@@ -53,12 +52,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -69,6 +70,7 @@ import com.vitorfreitas.getyourhelp.data.ApplicationStatus
 import com.vitorfreitas.getyourhelp.data.AppUser
 import com.vitorfreitas.getyourhelp.data.Coordinates
 import com.vitorfreitas.getyourhelp.data.PaymentMethod
+import com.vitorfreitas.getyourhelp.data.ReviewRecord
 import com.vitorfreitas.getyourhelp.data.TaskApplication
 import com.vitorfreitas.getyourhelp.data.TaskItem
 import com.vitorfreitas.getyourhelp.data.TaskStatus
@@ -88,6 +90,8 @@ import com.vitorfreitas.getyourhelp.ui.components.WorkDonePill
 import com.vitorfreitas.getyourhelp.ui.formatDateTime
 import com.vitorfreitas.getyourhelp.ui.formatEuro
 import com.vitorfreitas.getyourhelp.ui.formatRelativeTime
+import com.vitorfreitas.getyourhelp.ui.components.RatingStars
+import com.vitorfreitas.getyourhelp.ui.components.StarRatingInput
 import com.vitorfreitas.getyourhelp.ui.theme.AppTheme
 import com.vitorfreitas.getyourhelp.validation.TaskValidator
 
@@ -156,7 +160,8 @@ private fun TaskDetailContent(
     val isOwner = task.ownerId == user.uid
     val isHelper = task.assignedHelperId == user.uid
     var showReport by rememberSaveable { mutableStateOf(false) }
-    var showReview by rememberSaveable { mutableStateOf(false) }
+    var reviewStars by rememberSaveable { mutableIntStateOf(0) } // the star tapped to open the review dialog; 0 = closed
+    val otherPersonName = if (isOwner) task.assignedHelperName else task.ownerName
     var confirm by rememberSaveable { mutableStateOf<Confirm?>(null) }
     var applicationToAccept by remember { mutableStateOf<TaskApplication?>(null) }
 
@@ -246,11 +251,7 @@ private fun TaskDetailContent(
 
         if (task.status == TaskStatus.COMPLETED && (isOwner || isHelper)) {
             Spacer(Modifier.height(12.dp))
-            OutlinedButton(onClick = { showReview = true }, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Outlined.RateReview, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Leave a review")
-            }
+            ReviewSection(otherPersonName, state.myReview, enabled = !state.busy, onRate = { reviewStars = it })
         }
         if (!isOwner) {
             Spacer(Modifier.height(8.dp))
@@ -294,11 +295,49 @@ private fun TaskDetailContent(
             onDismiss = { showReport = false }
         )
     }
-    if (showReview) {
+    if (reviewStars > 0) {
         ReviewDialog(
-            onSubmit = { rating, comment -> actions.onReview(rating, comment); showReview = false },
-            onDismiss = { showReview = false }
+            otherName = otherPersonName,
+            initialRating = reviewStars,
+            onSubmit = { rating, comment -> actions.onReview(rating, comment); reviewStars = 0 },
+            onDismiss = { reviewStars = 0 }
         )
+    }
+}
+
+/**
+ * After completion: stars to tap to review the other person, or the review already sent
+ * (each person reviews a task once).
+ */
+@Composable
+private fun ReviewSection(otherName: String, myReview: ReviewRecord?, enabled: Boolean, onRate: (Int) -> Unit) {
+    val firstName = otherName.substringBefore(' ')
+    Card(colors = CardDefaults.cardColors(containerColor = AppTheme.extendedColors.card), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (myReview == null) {
+                Text("How was it working with $firstName?", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                Text(
+                    "Tap a star to leave a review",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                StarRatingInput(rating = 0, onRatingChange = { if (enabled) onRate(it) })
+            } else {
+                Text("Your review of $firstName", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(6.dp))
+                RatingStars(myReview.rating.toDouble(), starSize = 24.dp)
+                if (myReview.comment.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "\u201C${myReview.comment}\u201D",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
     }
 }
 

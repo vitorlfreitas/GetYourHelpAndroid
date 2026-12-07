@@ -9,9 +9,12 @@ import com.vitorfreitas.getyourhelp.data.AppUser
 import com.vitorfreitas.getyourhelp.data.Coordinates
 import com.vitorfreitas.getyourhelp.data.MarketplaceRepository
 import com.vitorfreitas.getyourhelp.data.PaymentRecord
+import com.vitorfreitas.getyourhelp.data.ReviewRecord
+import com.vitorfreitas.getyourhelp.data.SettingsStore
 import com.vitorfreitas.getyourhelp.data.TaskApplication
 import com.vitorfreitas.getyourhelp.data.TaskCategory
 import com.vitorfreitas.getyourhelp.data.TaskItem
+import com.vitorfreitas.getyourhelp.data.ThemePreference
 import com.vitorfreitas.getyourhelp.data.errorMessage
 import com.vitorfreitas.getyourhelp.location.LocationService
 import com.vitorfreitas.getyourhelp.ui.UserMessage
@@ -37,6 +40,7 @@ data class MarketplaceState(
     val tasks: List<TaskItem> = emptyList(),
     val tasksLoaded: Boolean = false,
     val myApplications: List<TaskApplication> = emptyList(),
+    val reviews: List<ReviewRecord> = emptyList(),
     val payments: List<PaymentRecord> = emptyList(),
     val busy: Boolean = false,
     val googleBusy: Boolean = false,
@@ -45,19 +49,21 @@ data class MarketplaceState(
 )
 
 /**
- * The activity's ViewModel: the session, the live task list, the user's applications, wallet,
- * profile and location. Screens with their own logic have their own ViewModel.
+ * The activity's ViewModel: the session, the live task list, the user's applications, the reviews
+ * about them, wallet, profile, settings and location. Screens with their own logic have their own ViewModel.
  */
 class AppViewModel(
     private val repository: MarketplaceRepository,
     private val messenger: UserMessenger,
     private val location: LocationService,
     private val googleSignIn: GoogleSignInHelper,
+    private val settings: SettingsStore,
 ) : ViewModel() {
     private val _state = MutableStateFlow(MarketplaceState(checkingSession = true))
     val state = _state.asStateFlow()
     val messages: StateFlow<List<UserMessage>> = messenger.messages
     val myLocation: StateFlow<Coordinates?> = location.myLocation
+    val theme: StateFlow<ThemePreference> = settings.theme
     private var listenersJob: Job? = null
 
     // Restore the session if Firebase still has a signed-in user
@@ -88,6 +94,11 @@ class AppViewModel(
                 repository.observeMyApplications(user.uid)
                     .catch { e -> messenger.showError("Could not load your applications. ${errorMessage(e)}") }
                     .collect { applications -> _state.update { it.copy(myApplications = applications) } }
+            }
+            launch {
+                repository.observeReviewsAbout(user.uid)
+                    .catch { e -> messenger.showError("Could not load your reviews. ${errorMessage(e)}") }
+                    .collect { reviews -> _state.update { it.copy(reviews = reviews) } }
             }
         }
     }
@@ -173,12 +184,25 @@ class AppViewModel(
 
     fun dismissMessage(id: Long) = messenger.dismiss(id)
 
-    // Profile and wallet
+    // Profile
 
-    fun updateCategories(categories: List<TaskCategory>) = runAction("Interests saved.") {
+    fun updateCategories(categories: List<TaskCategory>, onSaved: () -> Unit) = runAction("Interests saved.", onSaved) {
         val user = state.value.user ?: return@runAction
         _state.update { it.copy(user = repository.updateHelperCategories(user, categories)) }
     }
+
+    fun savePersonalInfo(name: String, phone: String, address: String, onSaved: () -> Unit) =
+        runAction("Personal information saved.", onSaved) {
+            val user = state.value.user ?: return@runAction
+            _state.update { it.copy(user = repository.updatePersonalInfo(user, name, phone, address)) }
+        }
+
+    fun changePassword(currentPassword: String, newPassword: String, onChanged: () -> Unit) =
+        runAction("Password changed.", onChanged) { repository.changePassword(currentPassword, newPassword) }
+
+    fun setTheme(theme: ThemePreference) = settings.setTheme(theme)
+
+    // Wallet
 
     /** Loads the payment records when the Wallet opens. */
     fun refreshPayments() {
@@ -196,13 +220,14 @@ class AppViewModel(
         refreshPayments()
     }
 
-    /** Runs an action with the buttons disabled, then shows [successMessage] or the error. */
-    private fun runAction(successMessage: String, action: suspend () -> Unit) {
+    /** Runs an action with the buttons disabled, then shows [successMessage] and calls [onSuccess], or shows the error. */
+    private fun runAction(successMessage: String, onSuccess: () -> Unit = {}, action: suspend () -> Unit) {
         if (state.value.busy) return
         viewModelScope.launch {
             _state.update { it.copy(busy = true) }
-            messenger.attempt(successMessage, action = action)
+            val succeeded = messenger.attempt(successMessage, action = action)
             _state.update { it.copy(busy = false) }
+            if (succeeded) onSuccess()
         }
     }
 
@@ -210,7 +235,7 @@ class AppViewModel(
         val Factory = viewModelFactory {
             initializer {
                 val container = appContainer()
-                AppViewModel(container.repository, container.messenger, container.location, container.googleSignIn)
+                AppViewModel(container.repository, container.messenger, container.location, container.googleSignIn, container.settings)
             }
         }
     }
